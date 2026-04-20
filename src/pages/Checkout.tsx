@@ -245,9 +245,16 @@ const Checkout = () => {
     return normalized;
   };
 
-  // Search customers from DB when search changes
+  // Search customers from DB when search changes - only show results when full number (11 digits) is entered
   const searchCustomers = async (searchTerm: string) => {
-    if (!searchTerm.trim() || searchTerm.replace(/\D/g, '').length < 3) {
+    const digitsOnly = searchTerm.replace(/\D/g, '');
+    
+    // Only search if we have exactly 11 digits (full Egyptian phone number)
+    // or if searching by name with at least 3 characters
+    const isFullPhoneNumber = digitsOnly.length === 11;
+    const isNameSearch = searchTerm.trim().length >= 3 && digitsOnly.length < 3;
+    
+    if (!isFullPhoneNumber && !isNameSearch) {
       setDbCustomers([]);
       return;
     }
