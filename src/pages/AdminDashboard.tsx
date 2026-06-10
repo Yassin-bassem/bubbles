@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, Link, Outlet, useLocation } from 'react-router-dom';
-import { Package, ShoppingCart, Users, BarChart3, LogOut, Wallet, SearchCode, FileText, ImagePlus, Menu, X, Bell, UserCog } from 'lucide-react';
+import { Package, ShoppingCart, Users, BarChart3, LogOut, Wallet, SearchCode, FileText, ImagePlus, Menu, X, Bell, UserCog, DatabaseBackup } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import bubblesLogo from '@/assets/bubbles-logo.jpeg';
 import { VersionProvider } from '@/contexts/VersionContext';
 import VersionSelector from '@/components/VersionSelector';
-import { runDailyBackupIfDesktop } from '@/lib/autoBackup';
+import { runDailyBackupIfDesktop } from '@/lib/backup';
 
 const navItems = [
   { path: '/admin/dashboard', label: 'الإحصائيات', icon: BarChart3 },
@@ -18,6 +18,7 @@ const navItems = [
   { path: '/admin/dashboard/product-images', label: 'صور المنتجات', icon: ImagePlus },
   { path: '/admin/dashboard/stock-alerts', label: 'تنبيهات المخزون', icon: Bell },
   { path: '/admin/dashboard/staff', label: 'الموظفين', icon: UserCog },
+  { path: '/admin/dashboard/backup', label: 'النسخ الاحتياطي', icon: DatabaseBackup },
 ];
 
 const AdminDashboard = () => {
