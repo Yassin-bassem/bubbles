@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import bubblesLogo from '@/assets/bubbles-logo.jpeg';
 import { VersionProvider } from '@/contexts/VersionContext';
 import VersionSelector from '@/components/VersionSelector';
+import { runDailyBackupIfDesktop } from '@/lib/autoBackup';
 
 const navItems = [
   { path: '/admin/dashboard', label: 'الإحصائيات', icon: BarChart3 },
@@ -31,6 +32,7 @@ const AdminDashboard = () => {
       navigate('/admin');
     } else {
       setIsAuth(true);
+      runDailyBackupIfDesktop();
     }
   }, [navigate]);
 
