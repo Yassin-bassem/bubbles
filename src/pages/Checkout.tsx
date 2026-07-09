@@ -200,6 +200,82 @@ const depositMethods = [
   { value: 'vodafone_cash', label: 'فودافون كاش' },
 ];
 
+const sendTelegramDirect = async (payload: any) => {
+  const token = import.meta.env.VITE_TELEGRAM_BOT_TOKEN;
+  const chatId = import.meta.env.VITE_TELEGRAM_CHAT_ID;
+  if (!token || !chatId) {
+    console.warn('Telegram keys not configured in .env for direct fallback');
+    return;
+  }
+
+  const escapeMarkdown = (text: string): string => {
+    if (!text) return '';
+    return text.replace(/([_*\[\]()~`>#+\-=|{}.!\\])/g, '\\$1');
+  };
+
+  const { orderNumber, customerName, shopName, phone, address, items, subtotal, total, depositAmount, depositMethod, extraInfo, lowStockProducts, staffName } = payload;
+
+  let message = `🧸 *طلب جديد \\#${orderNumber}*\n\n`;
+  if (staffName) {
+    message += `👷 *بواسطة موظف:* ${escapeMarkdown(staffName)}\n`;
+  }
+  message += `👤 *العميل:* ${escapeMarkdown(customerName)}\n`;
+  if (shopName) message += `🏪 *المحل:* ${escapeMarkdown(shopName)}\n`;
+  message += `📞 *الهاتف:* ${escapeMarkdown(phone)}\n`;
+  if (address) message += `📍 *العنوان:* ${escapeMarkdown(address)}\n`;
+  if (extraInfo) message += `📝 *ملاحظات:* ${escapeMarkdown(extraInfo)}\n`;
+  message += `\n━━━━━━━━━━━━━━━━\n`;
+  message += `📦 *المنتجات:*\n\n`;
+
+  if (items && Array.isArray(items)) {
+    items.forEach((item: any, index: number) => {
+      message += `${index + 1}\\. ${escapeMarkdown(item.name)}\n`;
+      message += `   الكود: ${escapeMarkdown(item.code)}\n`;
+      message += `   الكمية: ${item.quantity}\n`;
+      message += `   السعر: ${item.price} ج\\.م\n\n`;
+    });
+  }
+
+  message += `━━━━━━━━━━━━━━━━\n`;
+  message += `💰 *الإجمالي:* ${subtotal} ج\\.م\n`;
+  if (depositAmount > 0) {
+    const methodLabel = depositMethod === 'instapay' ? 'InstaPay' : 
+                       depositMethod === 'vodafone_cash' ? 'فودافون كاش' : 'كاش';
+    message += `💵 *العربون \\(${escapeMarkdown(methodLabel)}\\):* ${depositAmount} ج\\.م\n`;
+  }
+  message += `✅ *المطلوب:* ${total} ج\\.م`;
+
+  if (lowStockProducts && Array.isArray(lowStockProducts) && lowStockProducts.length > 0) {
+    message += `\n\n🚨🚨 *تنبيه نقص المخزون* 🚨🚨\n\n`;
+    lowStockProducts.forEach((p: any) => {
+      const statusEmoji = p.remaining <= 0 ? '🔴' : '🟡';
+      const statusText = p.remaining <= 0 ? 'نفذ من المخزون' : `متبقي ${p.remaining} قطعة فقط`;
+      message += `${statusEmoji} ${escapeMarkdown(p.code)} \\- ${escapeMarkdown(p.name)}: *${escapeMarkdown(statusText)}*\n`;
+    });
+  }
+
+  try {
+    const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text: message,
+        parse_mode: 'MarkdownV2',
+      }),
+    });
+
+    if (!response.ok) {
+      const res = await response.json();
+      console.error('Telegram direct API error:', res);
+    } else {
+      console.log('Telegram direct notification sent successfully');
+    }
+  } catch (error) {
+    console.error('Error sending direct Telegram notification:', error);
+  }
+};
+
 const Checkout = () => {
   const navigate = useNavigate();
   const { items, subtotal, clearCart, extraInfo } = useCart();
@@ -483,33 +559,43 @@ const Checkout = () => {
         }
       }
 
-      // Send Telegram notification (fire and forget)
+      // Send Telegram notification (fire and forget with direct fallback)
+      const telegramPayload = {
+        orderNumber: order.order_number,
+        customerName: formData.name,
+        shopName: formData.shopName,
+        phone: formData.phone,
+        address: formData.address,
+        staffName: staffData?.name || null,
+        items: items.map(item => ({
+          name: item.name,
+          code: item.code,
+          quantity: item.quantity,
+          price: item.price,
+        })),
+        subtotal,
+        total,
+        depositAmount: formData.depositAmount,
+        depositMethod: formData.depositMethod,
+        extraInfo: extraInfo,
+        lowStockProducts: lowStockProducts.map(p => ({
+          code: p.code,
+          name: p.name,
+          remaining: p.stock_quantity,
+        })),
+      };
+
       supabase.functions.invoke('send-telegram-notification', {
-        body: {
-          orderNumber: order.order_number,
-          customerName: formData.name,
-          shopName: formData.shopName,
-          phone: formData.phone,
-          address: formData.address,
-          staffName: staffData?.name || null,
-          items: items.map(item => ({
-            name: item.name,
-            code: item.code,
-            quantity: item.quantity,
-            price: item.price,
-          })),
-          subtotal,
-          total,
-          depositAmount: formData.depositAmount,
-          depositMethod: formData.depositMethod,
-          extraInfo: extraInfo,
-          lowStockProducts: lowStockProducts.map(p => ({
-            code: p.code,
-            name: p.name,
-            remaining: p.stock_quantity,
-          })),
-        },
-      }).catch(err => console.error('Telegram notification failed:', err));
+        body: telegramPayload,
+      }).then(({ error }) => {
+        if (error) {
+          console.warn('Edge function Telegram notification failed, trying direct client-side fallback:', error);
+          sendTelegramDirect(telegramPayload);
+        }
+      }).catch(err => {
+        console.warn('Edge function Telegram notification failed, trying direct client-side fallback:', err);
+        sendTelegramDirect(telegramPayload);
+      });
 
       // Store order details for WhatsApp invoice
       setOrderDetails({
