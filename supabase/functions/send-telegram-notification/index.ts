@@ -19,6 +19,8 @@ Deno.serve(async (req) => {
       throw new Error('TELEGRAM_CHAT_ID is not configured');
     }
 
+    const chatIds = TELEGRAM_CHAT_ID.split(',').map((id) => id.trim()).filter(Boolean);
+
     const { orderNumber, customerName, shopName, phone, address, items, subtotal, total, depositAmount, depositMethod, extraInfo, lowStockProducts, staffName } = await req.json();
 
     // Build message
@@ -63,23 +65,31 @@ Deno.serve(async (req) => {
     }
 
     const telegramUrl = `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`;
-    const response = await fetch(telegramUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        chat_id: TELEGRAM_CHAT_ID,
-        text: message,
-        parse_mode: 'MarkdownV2',
-      }),
-    });
+    const sendResults = await Promise.allSettled(
+      chatIds.map(async (chatId) => {
+        const res = await fetch(telegramUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chat_id: chatId,
+            text: message,
+            parse_mode: 'MarkdownV2',
+          }),
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          throw new Error(`Chat ${chatId} failed: ${JSON.stringify(json)}`);
+        }
+        return json;
+      })
+    );
 
-    const result = await response.json();
-    if (!response.ok) {
-      console.error('Telegram API error:', result);
-      throw new Error(`Telegram API error [${response.status}]: ${JSON.stringify(result)}`);
+    const failures = sendResults.filter((r) => r.status === 'rejected');
+    if (failures.length === chatIds.length) {
+      throw new Error(`Failed to send Telegram notification to all recipients: ${JSON.stringify(failures)}`);
     }
 
-    return new Response(JSON.stringify({ success: true }), {
+    return new Response(JSON.stringify({ success: true, sendResults }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   } catch (error) {

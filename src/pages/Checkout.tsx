@@ -202,11 +202,12 @@ const depositMethods = [
 
 const sendTelegramDirect = async (payload: any) => {
   const token = import.meta.env.VITE_TELEGRAM_BOT_TOKEN;
-  const chatId = import.meta.env.VITE_TELEGRAM_CHAT_ID;
-  if (!token || !chatId) {
+  const rawChatId = import.meta.env.VITE_TELEGRAM_CHAT_ID;
+  if (!token || !rawChatId) {
     console.warn('Telegram keys not configured in .env for direct fallback');
     return;
   }
+  const chatIds = rawChatId.split(',').map((id: string) => id.trim()).filter(Boolean);
 
   const escapeMarkdown = (text: string): string => {
     if (!text) return '';
@@ -255,22 +256,26 @@ const sendTelegramDirect = async (payload: any) => {
   }
 
   try {
-    const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        chat_id: chatId,
-        text: message,
-        parse_mode: 'MarkdownV2',
-      }),
-    });
+    await Promise.all(
+      chatIds.map(async (chatId: string) => {
+        const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chat_id: chatId,
+            text: message,
+            parse_mode: 'MarkdownV2',
+          }),
+        });
 
-    if (!response.ok) {
-      const res = await response.json();
-      console.error('Telegram direct API error:', res);
-    } else {
-      console.log('Telegram direct notification sent successfully');
-    }
+        if (!response.ok) {
+          const res = await response.json();
+          console.error(`Telegram direct API error for chat ${chatId}:`, res);
+        } else {
+          console.log(`Telegram direct notification sent successfully to chat ${chatId}`);
+        }
+      })
+    );
   } catch (error) {
     console.error('Error sending direct Telegram notification:', error);
   }
